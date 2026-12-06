@@ -750,7 +750,8 @@ BOT_CONFIG = {
     "ambient_chatter_enabled": True, # Single NPC random ambient lines (Yuzuha, Cid, Shadow, Aurora, etc.)
     "skits_enabled": False, # Back-and-forth multi-message NPC conversations (Default OFF)
     "interjection_enabled": True, # Spontaneous uninvited tavern roasts on live chat
-    "gossip_enabled": False # Gossip / talking behind member's back (Default OFF)
+    "gossip_enabled": False, # Gossip / talking behind member's back (Default OFF)
+    "ignored_channels": set() # Channel IDs where bots are not allowed to chat
 }
 
 def split_message(text: str, max_len: int = 1900):
@@ -1029,6 +1030,8 @@ async def phoebe_bean_loop():
             target_channel = None
             for guild in client.guilds:
                 for ch in guild.text_channels:
+                    if ch.id in BOT_CONFIG["ignored_channels"]:
+                        continue
                     if ch.name.lower() in ["chat", "general", "tavern-chat", "main-chat"]:
                         target_channel = ch
                         break
@@ -1081,6 +1084,8 @@ async def tavern_ambient_loop():
             target_channel = None
             for guild in client.guilds:
                 for ch in guild.text_channels:
+                    if ch.id in BOT_CONFIG["ignored_channels"]:
+                        continue
                     if ch.name.lower() in ["chat", "general", "tavern-chat", "main-chat"]:
                         target_channel = ch
                         break
@@ -1831,94 +1836,40 @@ async def on_message(message: discord.Message):
 
         if cmd in ["!help", "!sanctum", "!commands"]:
             embed = discord.Embed(
-                title="🌙 Moon Sanctum Core — Guild & Tavern Guide",
-                description="Welcome to **Moon Sanctum**, grounded in **Roblox The Forge** mechanics!\n\n"
-                            "Here are your resident companions and how to interact with them:",
+                title="🌙 Moon Sanctum — Quick Guide",
+                description="Talk to any of our **13 tavern NPCs** or use **Roblox The Forge** tools below.",
                 color=0x9B59B6
             )
             embed.add_field(
-                name="⚒️ Shin (@Shin)",
-                value="Legendary High-Human master blacksmith & Moon Sanctum founder. Ask him about crucible ratios, crafting math, and best weapon recipes.",
+                name="💬 How to Talk to NPCs",
+                value="• **Say their name** anywhere in chat (e.g. `shin`, `tiera`, `yukime`, `phoebe`)\n"
+                      "• **Reply (↩)** directly to an NPC's message\n"
+                      "• **Tell them to shut up** (`shut up` / `stfu`) to mute *that* NPC for 60s",
                 inline=False
             )
             embed.add_field(
-                name="⚔️ Schnee Raizar (@Schnee Raizar)",
-                value="High Elf chief strategist & master combat tactician. Ask her about builds, combat stats, boss strategies, dates, or intelligence.",
+                name="🎭 Resident NPCs (13)",
+                value="**Forge & Tactics:** `Shin` (Blacksmith) • `Tiera` (Workshop) • `Schnee` (Strategist)\n"
+                      "**Tavern Crew:** `Yuzuha` (Fox) • `Yukime` (Ara ara) • `Aurora` (Witch) • `Phoebe` (Bean 🫘)\n"
+                      "**Shadow & Comedy:** `Cid` • `Shadow` • `John Smith` • `Kazuma` • `Aqua` • `Gintoki`",
                 inline=False
             )
             embed.add_field(
-                name="🔨 Tiera Lucent (@Tiera Lucent)",
-                value="Tsundere workshop craftswoman & alchemist. Ask her about weapon molds, ores, forging calculations, and armor stats.",
+                name="⚒️ Forge & Info Commands",
+                value="`!calc <ores>` Crucible math • `!farm <item>` Drop finder • `!list` Gear list\n"
+                      "`!top` Best DPS weapons • `!pickaxes` Best picks • `!upgrades` Anvil +0 to +9\n"
+                      "`!bulletin` / `!recap` Tavern newspaper • `!shin` Blacksmith guide • `!settings` Status",
                 inline=False
             )
             embed.add_field(
-                name="🦊 Yuzuha (@Yuzuha)",
-                value="Divine fox cub mascot. Say hi to her, pet her, offer sweet buns or meat! (*Kyuu~!*)",
+                name="🎛️ Bot Controls & Channel Mute",
+                value="`!ignorechannel` / `!mutechannel` — Block bots from chatting in a channel\n"
+                      "`!allowchannel` / `!unmutechannel` — Re-enable bots in a channel\n"
+                      "`!chatter <on|off>` • `!interject <on|off>` • `!skits <on|off>` • `!gossip <on|off>`\n"
+                      "`!autodelete <seconds>` — Auto-delete bot replies (`0` = keep forever)",
                 inline=False
             )
-            embed.add_field(
-                name="🕶️ The Eminence in Shadow (3 Personas in 1!)",
-                value="• **Cid Kagenou (@Cid):** Average background mob student scrounging for dropped coins.\n"
-                      "• **Lord Shadow (@Shadow):** Chuunibyou mastermind in a slime coat (*'I... AM... ATOMIC'*).\n"
-                      "• **John Smith (@John Smith):** Undercover masked mastermind manipulating steel piano wires.",
-                inline=False
-            )
-            embed.add_field(
-                name="🦊 Yukime (@Yukime)",
-                value="White Nine-Tailed Spirit Fox Empress of the Lawless City. Seductive, untemptable, and utterly dominant. Treat her with respect or get smoothly dismissed and left on read!",
-                inline=False
-            )
-            embed.add_field(
-                name="🔮 Aurora (@Aurora)",
-                value="The legendary Witch of Calamity (Violet-san). Playful, affectionate older sister who loves sipping wine, seeing right through Cid's edge-lord act, and watching tavern mortals argue.",
-                inline=False
-            )
-            embed.add_field(
-                name="🐸 Kazuma Satou (@Kazuma)",
-                value="Lazy, cynical NEET adventurer & advocate of true gender equality. Slacking off on the couch, complaining about debt, and roasting tryhards with zero filter. (*'Yeah, Kazuma here.'*)",
-                inline=False
-            )
-            embed.add_field(
-                name="🌊 Aqua (@Aqua)",
-                value="Dramatic, emotional, useless Goddess of Water. Drowning in alcohol debt, begging for wine, fighting with Kazuma, and aggressively recruiting for the Axis Cult! (*'WAAAAHHH! 😭'*)",
-                inline=False
-            )
-            embed.add_field(
-                name="🍓 Gintoki Sakata (@Gintoki)",
-                value="Deadpan Yorozuya samurai picking his nose with dead fish eyes. Breaks the 4th wall, roasts edgelords/tryhards, complains about the bot code, and demands strawberry milk.",
-                inline=False
-            )
-            embed.add_field(
-                name="💬 How to Talk",
-                value="• **Mention by Name:** Type `shin`, `schnee`, `tiera`, `yuzuha`, `cid`, `shadow`, `john smith`, `yukime`, `aurora`, `kazuma`, `aqua`, or `gintoki` anywhere in your message.\n"
-                      "• **Discord Native Reply:** Click **Reply (↩)** on any NPC's message to continue the conversation.\n"
-                      "• **Ping:** Mention `@MoonSanctum Core`.",
-                inline=False
-            )
-            embed.add_field(
-                name="⚙️ Built-In Server Commands",
-                value="• `!help` or `!sanctum` — Tavern guide\n"
-                      "• `!bulletin` or `!recap` — View the Tavern Morning Chronicle\n"
-                      "• `!shin` — Shin's blacksmith guide\n"
-                      "• `!calc <ores>` — Forge crucible calculator\n"
-                      "• `!farm <item>` — Item drop table & finder\n"
-                      "• `!list` — Directories for picks, weapons, & armor\n"
-                      "• `!top` / `!dps` — Top 5 highest DPS weapons\n"
-                      "• `!pickaxes` / `!picks` — Top 5 mining pickaxes\n"
-                      "• `!upgrades` / `!enhance` — Anvil enhancement mults (+0 to +9)\n"
-                      "• `!settings` / `!config` — Diagnostics & database counts",
-                inline=False
-            )
-            embed.add_field(
-                name="🎛️ Server Feature Toggles",
-                value="• `!autodelete <seconds>` — Set auto-delete timer (`0` for permanent)\n"
-                      "• `!chatter <on|off>` — Toggle single NPC ambient lines\n"
-                      "• `!skits <on|off>` — Toggle multi-message bot conversations\n"
-                      "• `!interject <on|off>` — Toggle spontaneous chat roasts\n"
-                      "• `!gossip <on|off>` — Toggle member gossip/backstabbing",
-                inline=False
-            )
-            embed.set_footer(text="Powered by Google Gemini & theforge.gg • 24/7 Cloud on Render")
+            embed.set_footer(text="Moon Sanctum Core • Gemini + Groq Dual-Engine")
             await channel.send(embed=embed)
             return
 
@@ -2526,6 +2477,22 @@ async def on_message(message: discord.Message):
             else:
                 await channel.send("⚠️ **Usage:** `!skits <on|off>`")
             return
+
+        elif cmd in ["!ignorechannel", "!mutechannel", "!blockchannel"]:
+            target_ch = message.channel_mentions[0] if message.channel_mentions else channel
+            BOT_CONFIG["ignored_channels"].add(target_ch.id)
+            await channel.send(f"🔇 **Channel Muted:** Bots will no longer chat or react in {target_ch.mention}. Use `!allowchannel` to re-enable.")
+            return
+
+        elif cmd in ["!allowchannel", "!unmutechannel", "!unblockchannel"]:
+            target_ch = message.channel_mentions[0] if message.channel_mentions else channel
+            BOT_CONFIG["ignored_channels"].discard(target_ch.id)
+            await channel.send(f"🔊 **Channel Unmuted:** Bots are now allowed to chat in {target_ch.mention} again.")
+            return
+
+    # If this channel is muted/ignored, bots will not chat, react, or count messages here
+    if channel_id in BOT_CONFIG["ignored_channels"]:
+        return
 
     # Add message to sliding context window
     global phoebe_msg_counter
