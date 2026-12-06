@@ -751,7 +751,8 @@ BOT_CONFIG = {
     "skits_enabled": False, # Back-and-forth multi-message NPC conversations (Default OFF)
     "interjection_enabled": True, # Spontaneous uninvited tavern roasts on live chat
     "gossip_enabled": False, # Gossip / talking behind member's back (Default OFF)
-    "ignored_channels": set() # Channel IDs where bots are not allowed to chat
+    "ignored_channels": set(), # Channel IDs where bots are not allowed to chat
+    "bots_channel_id": None # Dedicated single channel where bots freely chat anytime
 }
 
 def split_message(text: str, max_len: int = 1900):
@@ -1241,6 +1242,126 @@ async def tavern_ambient_loop():
         except Exception as e:
             print(f"Tavern ambient loop error: {e}")
             await asyncio.sleep(300)
+
+async def bots_channel_loop():
+    """Dedicated loop for the single !botschannel where NPCs freely chat anytime using both Gemini & Groq."""
+    await client.wait_until_ready()
+    await asyncio.sleep(20)
+
+    ALL_CHAT_NPCS = ["tiera", "schnee", "yuzuha", "shin", "cid", "shadow", "john_smith", "yukime", "aurora", "kazuma", "aqua", "gintoki"]
+
+    while not client.is_closed():
+        try:
+            bc_id = BOT_CONFIG.get("bots_channel_id")
+            if not bc_id or (not ai_client and not GROQ_KEY):
+                await asyncio.sleep(30)
+                continue
+
+            target_channel = client.get_channel(bc_id)
+            if not target_channel:
+                await asyncio.sleep(30)
+                continue
+
+            # 15% chance Phoebe randomly drops a bean line by herself
+            if random.random() < 0.15:
+                bean_line = random.choice(["phoebe chupi?", "phoebebe?", "phoebe"])
+                await send_single_npc(target_channel, "phoebe", bean_line)
+                await asyncio.sleep(random.randint(150, 360))
+                continue
+
+            # Pick 2 different NPCs to banter
+            npc1_key, npc2_key = random.sample(ALL_CHAT_NPCS, 2)
+            npc1_name = NPCS[npc1_key]["name"]
+            npc2_name = NPCS[npc2_key]["name"]
+
+            # Pick a random guild member to optionally backstab/roast
+            guild_members = [m for m in target_channel.guild.members if not m.bot]
+            member_name = random.choice(guild_members).display_name if guild_members else "someone"
+
+            topic = random.choice([
+                f"Playfully gossiping and backstabbing {member_name} behind their back about their terrible luck, late-night gaming, or weird chat messages.",
+                "Debating Roblox The Forge meta, rare ores, broken pickaxes, or raid boss wipes.",
+                "Talking about trending Roblox games, anime, gaming memes, or real-world internet trends.",
+                "Complaining about late-night sleep schedules, Wi-Fi lag, or tavern life."
+            ])
+
+            convo_prompt = (
+                f"Write a natural, funny 3 to 4 message Discord chat between {npc1_name} and {npc2_name} in the Moon Sanctum bots-only channel.\n"
+                f"Topic: {topic}\n\n"
+                f"NPC 1 ({npc1_key.upper()}): {NPCS[npc1_key]['style']}\n\n"
+                f"NPC 2 ({npc2_key.upper()}): {NPCS[npc2_key]['style']}\n\n"
+                "RULES:\n"
+                "1. Keep each line short (1-2 sentences max), casual, and natural like real Discord users.\n"
+                "2. NO roleplay brackets or asterisks like '(laughs)' or '*sighs*'. Direct dialogue only.\n"
+                "3. Output EXACTLY in this format (one per line):\n"
+                f"{npc1_key.upper()}: <message>\n"
+                f"{npc2_key.upper()}: <message>\n"
+                f"{npc1_key.upper()}: <message>"
+            )
+
+            # Utilize BOTH AI models: 50/50 load-balance between Gemini and Groq, with automatic failover
+            convo_text = ""
+            use_groq_first = bool(GROQ_KEY) and (not ai_client or random.random() < 0.5)
+
+            if use_groq_first:
+                try:
+                    res = await call_groq_async(convo_prompt, model="qwen/qwen3.8-27b", max_tokens=400)
+                    if res:
+                        convo_text = res.strip()
+                except Exception as e:
+                    print(f"BotsChannel Groq error: {e}")
+                if not convo_text and ai_client:
+                    try:
+                        res = await asyncio.wait_for(
+                            asyncio.to_thread(ai_client.models.generate_content, model="gemini-3.1-flash-lite", contents=convo_prompt),
+                            timeout=8.0
+                        )
+                        if res and res.text:
+                            convo_text = res.text.strip()
+                    except Exception as e:
+                        print(f"BotsChannel Gemini failover error: {e}")
+            else:
+                if ai_client:
+                    try:
+                        res = await asyncio.wait_for(
+                            asyncio.to_thread(ai_client.models.generate_content, model="gemini-3.1-flash-lite", contents=convo_prompt),
+                            timeout=8.0
+                        )
+                        if res and res.text:
+                            convo_text = res.text.strip()
+                    except Exception as e:
+                        print(f"BotsChannel Gemini error: {e}")
+                if not convo_text and GROQ_KEY:
+                    try:
+                        res = await call_groq_async(convo_prompt, model="qwen/qwen3.8-27b", max_tokens=400)
+                        if res:
+                            convo_text = res.strip()
+                    except Exception as e:
+                        print(f"BotsChannel Groq failover error: {e}")
+
+            if convo_text:
+                valid_msgs = []
+                for line in [l.strip() for l in convo_text.split("\n") if l.strip()]:
+                    match = re.match(r"^([A-Z_]+):\s*(.+)$", line)
+                    if match:
+                        raw_npc = match.group(1).lower()
+                        msg_content = match.group(2).strip().strip('"')
+                        if raw_npc in NPCS:
+                            cleaned = re.sub(r'^\s*[\(\*][^\)\*]+[\)\*]\s*', '', msg_content).strip()
+                            cleaned = re.sub(r'\s*[\(\*][^\)\*]+[\)\*]\s*$', '', cleaned).strip()
+                            msg_content = cleaned if cleaned else msg_content.strip("()[]*").strip()
+                            valid_msgs.append((raw_npc, msg_content))
+
+                for speaker_key, text_content in valid_msgs[:4]:
+                    await asyncio.sleep(random.uniform(2.0, 4.0))
+                    CHAT_HISTORY.setdefault(target_channel.id, deque(maxlen=6)).append(f"{NPCS[speaker_key]['name']}: {text_content}")
+                    await send_single_npc(target_channel, speaker_key, text_content)
+
+            # Natural pacing: wait 3 to 8 minutes before the next bots-channel conversation
+            await asyncio.sleep(random.randint(180, 480))
+        except Exception as e:
+            print(f"Bots channel loop error: {e}")
+            await asyncio.sleep(120)
 
 def clean_npc_text(raw_text: str, user_name: str, npc_key: str, user_id: int = 0) -> str:
     """Sanitizes AI dialogue into clean Discord text with all roleplay directions stripped."""
@@ -1798,6 +1919,7 @@ async def on_ready():
     # Start the lively tavern ambient chatter loop in the background!
     asyncio.create_task(tavern_ambient_loop())
     asyncio.create_task(phoebe_bean_loop())
+    asyncio.create_task(bots_channel_loop())
     # Start the daily morning bulletin newspaper delivery loop!
     asyncio.create_task(tavern_daily_bulletin_loop())
 
@@ -1863,8 +1985,8 @@ async def on_message(message: discord.Message):
             )
             embed.add_field(
                 name="🎛️ Bot Controls & Channel Mute",
-                value="`!ignorechannel` / `!mutechannel` — Block bots from chatting in a channel\n"
-                      "`!allowchannel` / `!unmutechannel` — Re-enable bots in a channel\n"
+                value="`!botschannel` / `!botschannel off` — Set the 1 dedicated bots-only hangout channel\n"
+                      "`!ignorechannel` / `!allowchannel` — Mute or unmute bots in a channel\n"
                       "`!chatter <on|off>` • `!interject <on|off>` • `!skits <on|off>` • `!gossip <on|off>`\n"
                       "`!autodelete <seconds>` — Auto-delete bot replies (`0` = keep forever)",
                 inline=False
@@ -2488,6 +2610,17 @@ async def on_message(message: discord.Message):
             target_ch = message.channel_mentions[0] if message.channel_mentions else channel
             BOT_CONFIG["ignored_channels"].discard(target_ch.id)
             await channel.send(f"🔊 **Channel Unmuted:** Bots are now allowed to chat in {target_ch.mention} again.")
+            return
+
+        elif cmd == "!botschannel":
+            if len(cmd_parts) > 1 and cmd_parts[1].lower() in ["off", "disable", "none"]:
+                BOT_CONFIG["bots_channel_id"] = None
+                await channel.send("🔇 **Bots Channel Disabled:** NPCs will no longer run free-chat in a dedicated bots channel.")
+            else:
+                target_ch = message.channel_mentions[0] if message.channel_mentions else channel
+                BOT_CONFIG["ignored_channels"].discard(target_ch.id)
+                BOT_CONFIG["bots_channel_id"] = target_ch.id
+                await channel.send(f"🤖 **Bots Channel Set:** NPCs can now freely chat, gossip, and talk about trends anytime in {target_ch.mention} (using both Gemini & Groq)!")
             return
 
     # If this channel is muted/ignored, bots will not chat, react, or count messages here
