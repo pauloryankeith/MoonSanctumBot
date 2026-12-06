@@ -1210,7 +1210,7 @@ async def tavern_ambient_loop():
                                 for speaker_key, text_content in valid_msgs:
                                     # Realistic typing pause between 2.2 and 4.2 seconds
                                     await asyncio.sleep(random.uniform(2.2, 4.2))
-                                    CHAT_HISTORY[target_channel.id].append(f"{NPCS[speaker_key]['name']}: {text_content}")
+                                    CHAT_HISTORY.setdefault(target_channel.id, deque(maxlen=6)).append(f"{NPCS[speaker_key]['name']}: {text_content}")
                                     await send_single_npc(target_channel, speaker_key, text_content)
 
                     except Exception as skit_err:
