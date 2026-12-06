@@ -755,6 +755,28 @@ BOT_CONFIG = {
     "bots_channel_id": None # Dedicated single channel where bots freely chat anytime
 }
 
+BOT_CONFIG_FILE = os.path.join(os.path.dirname(__file__), "bot_config.json")
+try:
+    if os.path.exists(BOT_CONFIG_FILE):
+        with open(BOT_CONFIG_FILE, "r", encoding="utf-8") as f:
+            _saved_cfg = json.load(f)
+            if "bots_channel_id" in _saved_cfg:
+                BOT_CONFIG["bots_channel_id"] = _saved_cfg["bots_channel_id"]
+            if "ignored_channels" in _saved_cfg:
+                BOT_CONFIG["ignored_channels"] = set(_saved_cfg["ignored_channels"])
+except Exception as e:
+    print(f"Error loading bot_config.json: {e}")
+
+def save_bot_config():
+    try:
+        with open(BOT_CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump({
+                "bots_channel_id": BOT_CONFIG["bots_channel_id"],
+                "ignored_channels": list(BOT_CONFIG["ignored_channels"])
+            }, f, indent=2)
+    except Exception as e:
+        print(f"Error saving bot_config.json: {e}")
+
 def split_message(text: str, max_len: int = 1900):
     """Splits long text across natural paragraph breaks so Discord 2000-char limit is never exceeded."""
     chunks = []
@@ -2603,23 +2625,27 @@ async def on_message(message: discord.Message):
         elif cmd in ["!ignorechannel", "!mutechannel", "!blockchannel"]:
             target_ch = message.channel_mentions[0] if message.channel_mentions else channel
             BOT_CONFIG["ignored_channels"].add(target_ch.id)
+            save_bot_config()
             await channel.send(f"🔇 **Channel Muted:** Bots will no longer chat or react in {target_ch.mention}. Use `!allowchannel` to re-enable.")
             return
 
         elif cmd in ["!allowchannel", "!unmutechannel", "!unblockchannel"]:
             target_ch = message.channel_mentions[0] if message.channel_mentions else channel
             BOT_CONFIG["ignored_channels"].discard(target_ch.id)
+            save_bot_config()
             await channel.send(f"🔊 **Channel Unmuted:** Bots are now allowed to chat in {target_ch.mention} again.")
             return
 
         elif cmd == "!botschannel":
             if len(cmd_parts) > 1 and cmd_parts[1].lower() in ["off", "disable", "none"]:
                 BOT_CONFIG["bots_channel_id"] = None
+                save_bot_config()
                 await channel.send("🔇 **Bots Channel Disabled:** NPCs will no longer run free-chat in a dedicated bots channel.")
             else:
                 target_ch = message.channel_mentions[0] if message.channel_mentions else channel
                 BOT_CONFIG["ignored_channels"].discard(target_ch.id)
                 BOT_CONFIG["bots_channel_id"] = target_ch.id
+                save_bot_config()
                 await channel.send(f"🤖 **Bots Channel Set:** NPCs can now freely chat, gossip, and talk about trends anytime in {target_ch.mention} (using both Gemini & Groq)!")
             return
 
