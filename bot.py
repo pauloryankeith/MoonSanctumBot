@@ -2561,32 +2561,33 @@ async def on_message(message: discord.Message):
             if ref_msg:
                 r_name = ref_msg.author.display_name.lower()
                 reply_context = f"Direct Reply Context: {author_name} is replying to {ref_msg.author.display_name}'s message: '{ref_msg.clean_content}'"
-                if "shin" in r_name:
-                    replied_to_npc = "shin"
-                elif "schnee" in r_name:
-                    replied_to_npc = "schnee"
-                elif "tiera" in r_name:
-                    replied_to_npc = "tiera"
-                elif "yuzuha" in r_name:
-                    replied_to_npc = "yuzuha"
-                elif "yukime" in r_name:
-                    replied_to_npc = "yukime"
-                elif "aurora" in r_name:
-                    replied_to_npc = "aurora"
-                elif "kazuma" in r_name:
-                    replied_to_npc = "kazuma"
-                elif "aqua" in r_name:
-                    replied_to_npc = "aqua"
-                elif "gintoki" in r_name or "gin" in r_name:
-                    replied_to_npc = "gintoki"
-                elif "smith" in r_name:
-                    replied_to_npc = "john_smith"
-                elif "shadow" in r_name:
-                    replied_to_npc = "shadow"
-                elif "cid" in r_name:
-                    replied_to_npc = "cid"
-                elif "phoebe" in r_name:
-                    replied_to_npc = "phoebe"
+                if ref_msg.author.bot or ref_msg.webhook_id:
+                    if "shin" in r_name:
+                        replied_to_npc = "shin"
+                    elif "schnee" in r_name:
+                        replied_to_npc = "schnee"
+                    elif "tiera" in r_name:
+                        replied_to_npc = "tiera"
+                    elif "yuzuha" in r_name:
+                        replied_to_npc = "yuzuha"
+                    elif "yukime" in r_name:
+                        replied_to_npc = "yukime"
+                    elif "aurora" in r_name:
+                        replied_to_npc = "aurora"
+                    elif "kazuma" in r_name:
+                        replied_to_npc = "kazuma"
+                    elif "aqua" in r_name:
+                        replied_to_npc = "aqua"
+                    elif "gintoki" in r_name or "gin" in r_name:
+                        replied_to_npc = "gintoki"
+                    elif "smith" in r_name:
+                        replied_to_npc = "john_smith"
+                    elif "shadow" in r_name:
+                        replied_to_npc = "shadow"
+                    elif "cid" in r_name:
+                        replied_to_npc = "cid"
+                    elif "phoebe" in r_name:
+                        replied_to_npc = "phoebe"
         except Exception as e:
             print(f"Reply resolution error: {e}")
 
