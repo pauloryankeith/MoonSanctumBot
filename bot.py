@@ -752,6 +752,8 @@ BOT_CONFIG = {
     "interjection_enabled": True, # Spontaneous uninvited tavern roasts on live chat
     "gossip_enabled": False, # Gossip / talking behind member's back (Default OFF)
     "ignored_channels": set(), # Channel IDs where bots are not allowed to chat
+    "tip_channel_id": None, # Channel ID for periodic !tip ore tips
+    "tip_interval_minutes": 0 # 0 = off, >0 = interval in minutes
 }
 
 BOT_CONFIG_FILE = os.path.join(os.path.dirname(__file__), "bot_config.json")
@@ -761,6 +763,10 @@ try:
             _saved_cfg = json.load(f)
             if "ignored_channels" in _saved_cfg:
                 BOT_CONFIG["ignored_channels"] = set(_saved_cfg["ignored_channels"])
+            if "tip_channel_id" in _saved_cfg:
+                BOT_CONFIG["tip_channel_id"] = _saved_cfg["tip_channel_id"]
+            if "tip_interval_minutes" in _saved_cfg:
+                BOT_CONFIG["tip_interval_minutes"] = _saved_cfg["tip_interval_minutes"]
 except Exception as e:
     print(f"Error loading bot_config.json: {e}")
 
@@ -768,7 +774,9 @@ def save_bot_config():
     try:
         with open(BOT_CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump({
-                "ignored_channels": list(BOT_CONFIG["ignored_channels"])
+                "ignored_channels": list(BOT_CONFIG["ignored_channels"]),
+                "tip_channel_id": BOT_CONFIG["tip_channel_id"],
+                "tip_interval_minutes": BOT_CONFIG["tip_interval_minutes"]
             }, f, indent=2)
     except Exception as e:
         print(f"Error saving bot_config.json: {e}")
@@ -1260,6 +1268,99 @@ async def tavern_ambient_loop():
         except Exception as e:
             print(f"Tavern ambient loop error: {e}")
             await asyncio.sleep(300)
+
+def generate_ore_tip_embed(category: str = None) -> discord.Embed:
+    """Builds a clean Forge Ore Tip embed dynamically from LIVE_ORES."""
+    if not LIVE_ORES:
+        return discord.Embed(title="⚒️ Forge Ore Tip", description="Ore database is currently empty.", color=0xE67E22)
+
+    categories = ["multiplier", "rarity", "tanky", "damage", "mobility"]
+    chosen = category if category in categories else random.choice(categories)
+
+    if chosen == "multiplier":
+        top_ores = sorted(LIVE_ORES, key=lambda o: o.get("multiplier", 0), reverse=True)[:5]
+        lines = [f"• **{o['name']}** (`{o['rarity']}`) — **{o['multiplier']}x**" for o in top_ores]
+        embed = discord.Embed(
+            title="⚒️ Forge Tip: Highest Multiplier Ores",
+            description="Stack these for maximum base weapon damage or armor health:\n\n" + "\n".join(lines),
+            color=0xF1C40F
+        )
+    elif chosen == "rarity":
+        divine_ores = [o for o in LIVE_ORES if o.get("rarity") in ("Divine", "Exotic")]
+        sample = sorted(divine_ores, key=lambda o: o.get("multiplier", 0), reverse=True)[:6]
+        lines = [f"• **{o['name']}** (`{o['rarity']}`, {o.get('multiplier', 0)}x)" for o in sample]
+        embed = discord.Embed(
+            title="✨ Forge Tip: Highest Rarity Ores (Divine & Exotic)",
+            description="The rarest ores in the database:\n\n" + "\n".join(lines),
+            color=0x9B59B6
+        )
+    elif chosen == "tanky":
+        tank_ids = {"HealthBoost", "Shield", "FlatHealthRegen", "Thorn", "Unshaken", "SecondWind", "EndlessHoarfrost", "ArmorOfFortitude", "HarmonicRestoration"}
+        matches = [o for o in LIVE_ORES if any(t.get("id") in tank_ids for t in o.get("traits", []))]
+        top_tank = sorted(matches, key=lambda o: o.get("multiplier", 0), reverse=True)[:5]
+        lines = []
+        for o in top_tank:
+            t_names = [t["id"] for t in o.get("traits", []) if t.get("id") in tank_ids][:3]
+            lines.append(f"• **{o['name']}** (`{o['rarity']}`, {o['multiplier']}x) — {', '.join(t_names)}")
+        embed = discord.Embed(
+            title="🛡️ Forge Tip: Best Tanky / Survivability Ores",
+            description="Top ores for HP, Shields, Regen, and Stun Resistance:\n\n" + "\n".join(lines),
+            color=0x2ECC71
+        )
+    elif chosen == "damage":
+        dmg_ids = {"DamageBoost", "CriticalChance", "CriticalDamage", "Berserker", "Explosion", "Lightning", "Blackhole", "MeteorShower", "Fire", "AngelSmite", "Supernova", "LifeSteal"}
+        matches = [o for o in LIVE_ORES if any(t.get("id") in dmg_ids for t in o.get("traits", []))]
+        top_dmg = sorted(matches, key=lambda o: o.get("multiplier", 0), reverse=True)[:5]
+        lines = []
+        for o in top_dmg:
+            t_names = [t["id"] for t in o.get("traits", []) if t.get("id") in dmg_ids][:3]
+            lines.append(f"• **{o['name']}** (`{o['rarity']}`, {o['multiplier']}x) — {', '.join(t_names)}")
+        embed = discord.Embed(
+            title="⚔️ Forge Tip: Best Damage & Crit Build Ores",
+            description="Top ores for raw DPS, Crit, and elemental procs:\n\n" + "\n".join(lines),
+            color=0xE74C3C
+        )
+    else:  # mobility
+        mob_ids = {"MoveSpeed", "JumpBoost", "DashDistance", "DashIFrame", "DashCooldown", "ShadowPhantomStep"}
+        matches = [o for o in LIVE_ORES if any(t.get("id") in mob_ids for t in o.get("traits", []))]
+        top_mob = sorted(matches, key=lambda o: o.get("multiplier", 0), reverse=True)[:5]
+        lines = []
+        for o in top_mob:
+            t_names = [t["id"] for t in o.get("traits", []) if t.get("id") in mob_ids][:3]
+            lines.append(f"• **{o['name']}** (`{o['rarity']}`, {o['multiplier']}x) — {', '.join(t_names)}")
+        embed = discord.Embed(
+            title="💨 Forge Tip: Best Mobility & Speed Build Ores",
+            description="Top ores for Move Speed, Jump Boost, and Dash I-Frames:\n\n" + "\n".join(lines),
+            color=0x3498DB
+        )
+
+    embed.set_footer(text="Use !tip <minutes> to set auto-tips, or !tip off to stop.")
+    return embed
+
+
+async def ore_tip_loop():
+    """Periodically posts an ore tip in the configured !tip channel."""
+    await client.wait_until_ready()
+    while not client.is_closed():
+        try:
+            interval = BOT_CONFIG.get("tip_interval_minutes", 0)
+            ch_id = BOT_CONFIG.get("tip_channel_id")
+            if not interval or interval <= 0 or not ch_id:
+                await asyncio.sleep(30)
+                continue
+
+            await asyncio.sleep(interval * 60)
+            # Re-check after sleep in case it was turned off
+            if BOT_CONFIG.get("tip_interval_minutes", 0) <= 0 or not BOT_CONFIG.get("tip_channel_id"):
+                continue
+
+            target_ch = client.get_channel(BOT_CONFIG["tip_channel_id"])
+            if target_ch:
+                await target_ch.send(embed=generate_ore_tip_embed())
+        except Exception as e:
+            print(f"Ore tip loop error: {e}")
+            await asyncio.sleep(60)
+
 
 def clean_npc_text(raw_text: str, user_name: str, npc_key: str, user_id: int = 0) -> str:
     """Sanitizes AI dialogue into clean Discord text with all roleplay directions stripped."""
@@ -1817,6 +1918,7 @@ async def on_ready():
     # Start the lively tavern ambient chatter loop in the background!
     asyncio.create_task(tavern_ambient_loop())
     asyncio.create_task(phoebe_bean_loop())
+    asyncio.create_task(ore_tip_loop())
     # Start the daily morning bulletin newspaper delivery loop!
     asyncio.create_task(tavern_daily_bulletin_loop())
 
@@ -1875,7 +1977,8 @@ async def on_message(message: discord.Message):
             )
             embed.add_field(
                 name="📜 Info Commands",
-                value="`!bulletin` / `!recap` Tavern newspaper • `!shin` Blacksmith guide • `!settings` Status",
+                value="`!tip` / `!tip <minutes>` / `!tip off` — Ore tips (rarity, mults, tank/dmg/mobility builds)\n"
+                      "`!bulletin` / `!recap` Tavern newspaper • `!shin` Blacksmith guide • `!settings` Status",
                 inline=False
             )
             embed.add_field(
@@ -2094,6 +2197,23 @@ async def on_message(message: discord.Message):
             BOT_CONFIG["ignored_channels"].discard(target_ch.id)
             save_bot_config()
             await channel.send(f"🔊 **Channel Unmuted:** Bots are now allowed to chat in {target_ch.mention} again.")
+            return
+
+        elif cmd == "!tip":
+            if len(cmd_parts) > 1 and cmd_parts[1].lower() in ["off", "stop", "disable"]:
+                BOT_CONFIG["tip_interval_minutes"] = 0
+                BOT_CONFIG["tip_channel_id"] = None
+                save_bot_config()
+                await channel.send("🛑 **Auto Ore Tips Disabled.**")
+            elif len(cmd_parts) > 1 and cmd_parts[1].isdigit():
+                mins = max(1, int(cmd_parts[1]))
+                BOT_CONFIG["tip_interval_minutes"] = mins
+                BOT_CONFIG["tip_channel_id"] = channel.id
+                save_bot_config()
+                await channel.send(f"⏰ **Auto Ore Tips Enabled:** Posting a Forge ore tip in {channel.mention} every **{mins} minute(s)**!")
+                await channel.send(embed=generate_ore_tip_embed())
+            else:
+                await channel.send(embed=generate_ore_tip_embed())
             return
 
 
