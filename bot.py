@@ -2434,4 +2434,16 @@ async def on_message(message: discord.Message):
         asyncio.create_task(maybe_chime_in_spontaneously(channel, channel_id, last_message=message))
 
 if __name__ == "__main__":
-    client.run(TOKEN)
+    import time
+    retry_delay = 60
+    while True:
+        try:
+            client.run(TOKEN)
+            break
+        except discord.errors.HTTPException as e:
+            if e.status == 429:
+                print(f"Discord 429 rate limit hit on startup. Waiting {retry_delay}s before retrying...")
+                time.sleep(retry_delay)
+                retry_delay = min(retry_delay * 2, 600)
+            else:
+                raise
