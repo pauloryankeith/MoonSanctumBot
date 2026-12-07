@@ -752,7 +752,6 @@ BOT_CONFIG = {
     "interjection_enabled": True, # Spontaneous uninvited tavern roasts on live chat
     "gossip_enabled": False, # Gossip / talking behind member's back (Default OFF)
     "ignored_channels": set(), # Channel IDs where bots are not allowed to chat
-    "bots_channel_id": None # Dedicated single channel where bots freely chat anytime
 }
 
 BOT_CONFIG_FILE = os.path.join(os.path.dirname(__file__), "bot_config.json")
@@ -760,8 +759,6 @@ try:
     if os.path.exists(BOT_CONFIG_FILE):
         with open(BOT_CONFIG_FILE, "r", encoding="utf-8") as f:
             _saved_cfg = json.load(f)
-            if "bots_channel_id" in _saved_cfg:
-                BOT_CONFIG["bots_channel_id"] = _saved_cfg["bots_channel_id"]
             if "ignored_channels" in _saved_cfg:
                 BOT_CONFIG["ignored_channels"] = set(_saved_cfg["ignored_channels"])
 except Exception as e:
@@ -771,7 +768,6 @@ def save_bot_config():
     try:
         with open(BOT_CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump({
-                "bots_channel_id": BOT_CONFIG["bots_channel_id"],
                 "ignored_channels": list(BOT_CONFIG["ignored_channels"])
             }, f, indent=2)
     except Exception as e:
@@ -1264,126 +1260,6 @@ async def tavern_ambient_loop():
         except Exception as e:
             print(f"Tavern ambient loop error: {e}")
             await asyncio.sleep(300)
-
-async def bots_channel_loop():
-    """Dedicated loop for the single !botschannel where NPCs freely chat anytime using both Gemini & Groq."""
-    await client.wait_until_ready()
-    await asyncio.sleep(20)
-
-    ALL_CHAT_NPCS = ["tiera", "schnee", "yuzuha", "shin", "cid", "shadow", "john_smith", "yukime", "aurora", "kazuma", "aqua", "gintoki"]
-
-    while not client.is_closed():
-        try:
-            bc_id = BOT_CONFIG.get("bots_channel_id")
-            if not bc_id or (not ai_client and not GROQ_KEY):
-                await asyncio.sleep(30)
-                continue
-
-            target_channel = client.get_channel(bc_id)
-            if not target_channel:
-                await asyncio.sleep(30)
-                continue
-
-            # 15% chance Phoebe randomly drops a bean line by herself
-            if random.random() < 0.15:
-                bean_line = random.choice(["phoebe chupi?", "phoebebe?", "phoebe"])
-                await send_single_npc(target_channel, "phoebe", bean_line)
-                await asyncio.sleep(random.randint(150, 360))
-                continue
-
-            # Pick 2 different NPCs to banter
-            npc1_key, npc2_key = random.sample(ALL_CHAT_NPCS, 2)
-            npc1_name = NPCS[npc1_key]["name"]
-            npc2_name = NPCS[npc2_key]["name"]
-
-            # Pick a random guild member to optionally backstab/roast
-            guild_members = [m for m in target_channel.guild.members if not m.bot]
-            member_name = random.choice(guild_members).display_name if guild_members else "someone"
-
-            topic = random.choice([
-                f"Playfully gossiping and backstabbing {member_name} behind their back about their terrible luck, late-night gaming, or weird chat messages.",
-                "Debating Roblox The Forge meta, rare ores, broken pickaxes, or raid boss wipes.",
-                "Talking about trending Roblox games, anime, gaming memes, or real-world internet trends.",
-                "Complaining about late-night sleep schedules, Wi-Fi lag, or tavern life."
-            ])
-
-            convo_prompt = (
-                f"Write a natural, funny 3 to 4 message Discord chat between {npc1_name} and {npc2_name} in the Moon Sanctum bots-only channel.\n"
-                f"Topic: {topic}\n\n"
-                f"NPC 1 ({npc1_key.upper()}): {NPCS[npc1_key]['style']}\n\n"
-                f"NPC 2 ({npc2_key.upper()}): {NPCS[npc2_key]['style']}\n\n"
-                "RULES:\n"
-                "1. Keep each line short (1-2 sentences max), casual, and natural like real Discord users.\n"
-                "2. NO roleplay brackets or asterisks like '(laughs)' or '*sighs*'. Direct dialogue only.\n"
-                "3. Output EXACTLY in this format (one per line):\n"
-                f"{npc1_key.upper()}: <message>\n"
-                f"{npc2_key.upper()}: <message>\n"
-                f"{npc1_key.upper()}: <message>"
-            )
-
-            # Utilize BOTH AI models: 50/50 load-balance between Gemini and Groq, with automatic failover
-            convo_text = ""
-            use_groq_first = bool(GROQ_KEY) and (not ai_client or random.random() < 0.5)
-
-            if use_groq_first:
-                try:
-                    res = await call_groq_async(convo_prompt, model="qwen/qwen3.8-27b", max_tokens=400)
-                    if res:
-                        convo_text = res.strip()
-                except Exception as e:
-                    print(f"BotsChannel Groq error: {e}")
-                if not convo_text and ai_client:
-                    try:
-                        res = await asyncio.wait_for(
-                            asyncio.to_thread(ai_client.models.generate_content, model="gemini-3.1-flash-lite", contents=convo_prompt),
-                            timeout=8.0
-                        )
-                        if res and res.text:
-                            convo_text = res.text.strip()
-                    except Exception as e:
-                        print(f"BotsChannel Gemini failover error: {e}")
-            else:
-                if ai_client:
-                    try:
-                        res = await asyncio.wait_for(
-                            asyncio.to_thread(ai_client.models.generate_content, model="gemini-3.1-flash-lite", contents=convo_prompt),
-                            timeout=8.0
-                        )
-                        if res and res.text:
-                            convo_text = res.text.strip()
-                    except Exception as e:
-                        print(f"BotsChannel Gemini error: {e}")
-                if not convo_text and GROQ_KEY:
-                    try:
-                        res = await call_groq_async(convo_prompt, model="qwen/qwen3.8-27b", max_tokens=400)
-                        if res:
-                            convo_text = res.strip()
-                    except Exception as e:
-                        print(f"BotsChannel Groq failover error: {e}")
-
-            if convo_text:
-                valid_msgs = []
-                for line in [l.strip() for l in convo_text.split("\n") if l.strip()]:
-                    match = re.match(r"^([A-Z_]+):\s*(.+)$", line)
-                    if match:
-                        raw_npc = match.group(1).lower()
-                        msg_content = match.group(2).strip().strip('"')
-                        if raw_npc in NPCS:
-                            cleaned = re.sub(r'^\s*[\(\*][^\)\*]+[\)\*]\s*', '', msg_content).strip()
-                            cleaned = re.sub(r'\s*[\(\*][^\)\*]+[\)\*]\s*$', '', cleaned).strip()
-                            msg_content = cleaned if cleaned else msg_content.strip("()[]*").strip()
-                            valid_msgs.append((raw_npc, msg_content))
-
-                for speaker_key, text_content in valid_msgs[:4]:
-                    await asyncio.sleep(random.uniform(2.0, 4.0))
-                    CHAT_HISTORY.setdefault(target_channel.id, deque(maxlen=6)).append(f"{NPCS[speaker_key]['name']}: {text_content}")
-                    await send_single_npc(target_channel, speaker_key, text_content)
-
-            # Natural pacing: wait 3 to 8 minutes before the next bots-channel conversation
-            await asyncio.sleep(random.randint(180, 480))
-        except Exception as e:
-            print(f"Bots channel loop error: {e}")
-            await asyncio.sleep(120)
 
 def clean_npc_text(raw_text: str, user_name: str, npc_key: str, user_id: int = 0) -> str:
     """Sanitizes AI dialogue into clean Discord text with all roleplay directions stripped."""
@@ -1941,7 +1817,6 @@ async def on_ready():
     # Start the lively tavern ambient chatter loop in the background!
     asyncio.create_task(tavern_ambient_loop())
     asyncio.create_task(phoebe_bean_loop())
-    asyncio.create_task(bots_channel_loop())
     # Start the daily morning bulletin newspaper delivery loop!
     asyncio.create_task(tavern_daily_bulletin_loop())
 
@@ -1999,16 +1874,13 @@ async def on_message(message: discord.Message):
                 inline=False
             )
             embed.add_field(
-                name="⚒️ Forge & Info Commands",
-                value="`!calc <ores>` Crucible math • `!farm <item>` Drop finder • `!list` Gear list\n"
-                      "`!top` Best DPS weapons • `!pickaxes` Best picks • `!upgrades` Anvil +0 to +9\n"
-                      "`!bulletin` / `!recap` Tavern newspaper • `!shin` Blacksmith guide • `!settings` Status",
+                name="📜 Info Commands",
+                value="`!bulletin` / `!recap` Tavern newspaper • `!shin` Blacksmith guide • `!settings` Status",
                 inline=False
             )
             embed.add_field(
                 name="🎛️ Bot Controls & Channel Mute",
-                value="`!botschannel` / `!botschannel off` — Set the 1 dedicated bots-only hangout channel\n"
-                      "`!ignorechannel` / `!allowchannel` — Mute or unmute bots in a channel\n"
+                value="`!ignorechannel` / `!allowchannel` — Mute or unmute bots in a channel\n"
                       "`!chatter <on|off>` • `!interject <on|off>` • `!skits <on|off>` • `!gossip <on|off>`\n"
                       "`!autodelete <seconds>` — Auto-delete bot replies (`0` = keep forever)",
                 inline=False
@@ -2117,418 +1989,6 @@ async def on_message(message: discord.Message):
             await channel.send(embed=embed)
             return
 
-        elif cmd in ["!calc", "!forge", "!crucible", "!armorcalc"]:
-            raw_input = content[len(cmd):].strip()
-            if not raw_input:
-                embed = discord.Embed(
-                    title="⚒️ Shin's Crucible Calculator (Weapons & Armor)",
-                    description="**Usage:** `!calc <ores...>` or `!calc <Armor/Weapon Piece> <ores...>`\n\n"
-                                "**Examples:**\n"
-                                "• `!calc 10 Quartz 5 Amethyst`\n"
-                                "• `!calc Dreadhorn Chestplate 10 Bismuth 5 Uranium`\n"
-                                "• `!calc Juggernaut Leggings 15 Bismuth`\n"
-                                "• `!calc armor 10 Bismuth 5 Cobalt`",
-                    color=0x34495E
-                )
-                embed.set_footer(text="Master Blacksmith Shin • theforge.gg math")
-                await channel.send(embed=embed)
-                return
-
-            pattern = r'(\d+)\s*(?:x\s*)?([a-zA-Z\s\'-]+?)(?=,\s*|\s+\d+|$)'
-            matches = re.findall(pattern, raw_input)
-            if not matches:
-                await channel.send("⚠️ **Shin:** I couldn't understand those crucible proportions. Try: `!calc 10 Quartz 5 Amethyst` or `!calc Dreadhorn Chestplate 10 Bismuth`")
-                return
-
-            total_ores = 0
-            ore_items = []
-            for count_str, name_str in matches:
-                c = int(count_str)
-                n = name_str.strip().lower()
-                matched_ore = None
-                for o in LIVE_ORES:
-                    oname = o['name'].lower()
-                    if oname == n or oname in n or n in oname:
-                        matched_ore = o
-                        break
-                if matched_ore:
-                    total_ores += c
-                    try:
-                        mult_val = float(str(matched_ore['multiplier']).replace('x', '').replace(',', ''))
-                    except Exception:
-                        mult_val = 1.0
-                    ore_items.append((matched_ore['name'], c, mult_val))
-
-            if total_ores == 0:
-                await channel.send("⚠️ **Shin:** None of those ores were found in the forge archives. Check ore spelling!")
-                return
-
-            # Check if a specific armor piece is targeted
-            matched_armor = None
-            clean_input = re.sub(r"[^a-z0-9]", "", raw_input.lower())
-            for a in DATABASE_ARMOR:
-                a_clean = re.sub(r"[^a-z0-9]", "", a["name"].lower().replace("'s", ""))
-                if a_clean in clean_input and len(a_clean) > 4:
-                    matched_armor = a
-                    break
-
-            # Weighted average excluding Fichillium if other ores are present
-            non_fich = [o for o in ore_items if "fichillium" not in o[0].lower()]
-            calc_targets = non_fich if non_fich else ore_items
-            weighted_sum = sum(c * m for _, c, m in calc_targets)
-            calc_count = sum(c for _, c, m in calc_targets)
-            avg_mult = weighted_sum / calc_count if calc_count > 0 else 1.0
-
-            # If a specific armor piece is specified:
-            if matched_armor:
-                base_hp = matched_armor.get("health_val", 10.0)
-                norm_hp = base_hp * avg_mult
-                master_hp = norm_hp * 2.0
-
-                embed = discord.Embed(
-                    title=f"🛡️ Shin's Armor Recipe — {matched_armor['name']} ({total_ores} Ores)",
-                    description=f"**Crucible Multiplier:** `{avg_mult:.2f}x` | **Base HP:** `+{matched_armor['health_bonus']} HP`\n\n"
-                                f"• **Normal (0% Quality):** `+{norm_hp:.1f}% Health Bonus`\n"
-                                f"• **Masterwork (100% Quality):** `+{master_hp:.1f}% Health Bonus` *(Max Power Cap!)*",
-                    color=0x3498DB
-                )
-
-                # Armor traits
-                armor_trait_lines = []
-                for name, c, m in ore_items:
-                    share = c / total_ores
-                    if share >= 0.10:
-                        pct = 100 if share >= 0.30 else (share - 0.10) / 0.20 * 100
-                        t_data = next((t for t in OPTIMIZER_TRAITS if t["name"].lower() == name.lower()), None)
-                        a_traits = t_data.get("armor_traits", []) if t_data else []
-                        if a_traits:
-                            for tr in a_traits:
-                                # clean html links if any
-                                tr_clean = re.sub(r'<[^>]+>', '', tr)
-                                armor_trait_lines.append(f"• **[{pct:.0f}% Strength]** {tr_clean}")
-                        else:
-                            armor_trait_lines.append(f"• **{name}** ({pct:.0f}% strength): Base stats only (No unique armor perk)")
-                    else:
-                        armor_trait_lines.append(f"• *{name} ({share*100:.1f}% share): Inactive (<10% required)*")
-
-                embed.add_field(name="🛡️ Active Armor Traits", value="\n".join(armor_trait_lines[:8]) if armor_trait_lines else "None active.", inline=False)
-                embed.add_field(name="📦 Piece Info", value=f"• **Slot:** {matched_armor['slot']} | **Weight:** {matched_armor['weight']} | **Set:** {matched_armor['set']}\n• **Mold Requirement:** Use the `{matched_armor['name']}` mold for 100% guaranteed craft!", inline=False)
-                embed.set_footer(text="Forged with Shin's Master Armor Blacksmithing • Moon Sanctum")
-                await channel.send(embed=embed)
-                return
-
-            # Generic calculation (Projections for both Weapons & Armor)
-            embed = discord.Embed(
-                title=f"⚒️ Shin's Forge Crucible Calculation ({total_ores} Ores Total)",
-                description=f"**Resulting Multiplier:** `{avg_mult:.2f}x` (Weighted by ore count)\n"
-                            f"*(Masterwork 100% Quality doubles total stat output for weapons and armor!)*",
-                color=0xE67E22
-            )
-
-            # Ore shares and active traits
-            trait_lines = []
-            for name, c, m in ore_items:
-                share = c / total_ores
-                if share >= 0.30:
-                    strength_str = "🟢 **100% Full Strength**"
-                elif share >= 0.10:
-                    pct = (share - 0.10) / 0.20 * 100
-                    strength_str = f"🟡 **{pct:.0f}% Scaled Strength**"
-                else:
-                    strength_str = "🔴 *Inactive (<10% share)*"
-
-                # Check if ore has armor traits
-                t_data = next((t for t in OPTIMIZER_TRAITS if t["name"].lower() == name.lower()), None)
-                a_traits = t_data.get("armor_traits", []) if t_data else []
-                armor_perk = f" *(Armor Perks: {len(a_traits)})*" if a_traits else ""
-                trait_lines.append(f"• **{name}** ({c}x • {share*100:.1f}%): {strength_str}{armor_perk}")
-
-            embed.add_field(name="🧬 Ore Trait Activation", value="\n".join(trait_lines), inline=False)
-
-            # Projections for Armor Health
-            embed.add_field(
-                name="🛡️ Armor Health Projections at this Multiplier",
-                value=f"• **Light Armor (Base +5%):** `+{5.0 * avg_mult:.1f}%` (Normal) ➔ `+{5.0 * avg_mult * 2:.1f}%` (Masterwork)\n"
-                      f"• **Medium Armor (Base +8.75%):** `+{8.75 * avg_mult:.1f}%` (Normal) ➔ `+{8.75 * avg_mult * 2:.1f}%` (Masterwork)\n"
-                      f"• **Heavy/Endgame Armor (Base +55%):** `+{55.0 * avg_mult:.1f}%` (Normal) ➔ `+{55.0 * avg_mult * 2:.1f}%` (Masterwork)",
-                inline=False
-            )
-
-            # Eligible weapon/armor class odds preview
-            if total_ores < 4:
-                tier_info = "Dagger or Light Helmet (3 Ores minimum)"
-            elif total_ores < 10:
-                tier_info = "Short Blades, Light/Medium Armor, Swords, Daggers"
-            elif total_ores < 20:
-                tier_info = "Greatswords, Katanas, Axes, Maces, Medium/Heavy Armor"
-            else:
-                tier_info = "Colossal Swords, Heavy Axes, Heavy Armors, Polearms"
-
-            embed.add_field(name="📦 Rollable Equipment Classes", value=f"• {tier_info}\n• *Tip: Specify an armor piece like `!calc Dreadhorn Chestplate 10 Bismuth` for exact stats!*", inline=False)
-            embed.set_footer(text="Forged with Shin's Master Blacksmithing Formulas • Moon Sanctum")
-            await channel.send(embed=embed)
-            return
-
-        elif cmd in ["!farm", "!drop", "!drops", "!source", "!sources"]:
-            query = content[len(cmd):].strip().lower()
-            if not query:
-                await channel.send("⚠️ **Usage:** `!farm <item name>` (e.g. `!farm Heavenite`, `!farm Rosethorn`, `!farm Prismatic Pickaxe`)")
-                return
-
-            results = []
-            # Check Ores
-            for o in LIVE_ORES:
-                if query in o["name"].lower():
-                    results.append(f"• **[Ore] {o['name']}** ({o['rarity']} • {o['multiplier']}): Found at **{o['location']}** | Sells for {o['price']}")
-
-            # Check Weapons
-            for w in DATABASE_WEAPONS:
-                if query in w["name"].lower():
-                    loc = f"Islands: {w['islands']}" if w.get('islands') else "Forge / Molds"
-                    results.append(f"• **[Weapon] {w['name']}** ({w['class']}): Chance `{w['chance']}` | {loc}")
-
-            # Check Armors
-            for a in DATABASE_ARMOR:
-                if query in a["name"].lower():
-                    results.append(f"• **[Armor] {a['name']}** ({a['slot']}): Chance `{a['chance']}` | Set: '{a['set']}' | +{a['health_bonus']} HP")
-
-            # Check Pickaxes
-            for p in DATABASE_PICKAXES:
-                if query in p["name"].lower():
-                    results.append(f"• **[Pickaxe] {p['name']}** ({p['rarity']}): Crafted from **{p['ore']}** | Power: {p['mine_power']}, Luck: +{p['luck_boost']}")
-
-            if results:
-                embed = discord.Embed(
-                    title=f"🗺️ Drop & Farm Intel for '{query.title()}'",
-                    description="\n\n".join(results[:6]),
-                    color=0x2ECC71
-                )
-                embed.set_footer(text="Moon Sanctum Drop Archives • theforge.gg")
-                await channel.send(embed=embed)
-            else:
-                await channel.send(f"🔍 **Shin:** I checked our archives, but found no exact drop records for `{query}`. Ask me directly with `@MoonSanctum Core` or check item spelling!")
-            return
-
-        elif cmd in ["!top", "!dps"]:
-            sorted_weapons = sorted(
-                DATABASE_WEAPONS,
-                key=lambda x: float(x.get("dps", 0) or 0) if str(x.get("dps", 0)).replace(".", "", 1).isdigit() else 0,
-                reverse=True
-            )[:5]
-            embed = discord.Embed(
-                title="⚔️ Top 5 Highest DPS Weapons — The Forge Database",
-                description="Verified stats extracted directly from `theforge.gg/database/weapons`:",
-                color=0xE67E22
-            )
-            for i, w in enumerate(sorted_weapons, 1):
-                embed.add_field(
-                    name=f"#{i} {w.get('name')} ({w.get('class', 'Weapon')})",
-                    value=f"**DPS:** `{w.get('dps')}` | **Damage:** `{w.get('damage')}` | **Speed:** `{w.get('speed')}` | **Range:** `{w.get('range')} studs`",
-                    inline=False
-                )
-            embed.set_footer(text="Moon Sanctum Weapon Archives • theforge.gg")
-            await channel.send(embed=embed)
-            return
-
-        elif cmd in ["!pickaxes", "!picks", "!pickaxe"]:
-            top5_picks = sorted(
-                [p for p in DATABASE_PICKAXES if p.get("flags") != "Admin"],
-                key=lambda x: (x.get("luck_boost", 0), x.get("mine_power", 0)),
-                reverse=True
-            )[:5]
-            embed = discord.Embed(
-                title="⛏️ Top 5 Pickaxes — The Forge Mining Archives",
-                description="Verified stats directly from game internals (`ReplicatedStorage.Shared.Data.Equipments`):",
-                color=0xF1C40F
-            )
-            for i, p in enumerate(top5_picks, 1):
-                embed.add_field(
-                    name=f"#{i} {p['name']} ({p['rarity']})",
-                    value=f"**Mine Power:** `{p['mine_power']}` | **Luck Boost:** `+{p['luck_boost']}` | **Speed:** `{p['mine_speed']}` | **Rune Slots:** `{p['rune_slots']}` | **Ore:** `{p['ore']}`",
-                    inline=False
-                )
-            embed.set_footer(text="Moon Sanctum Mining Archives • The Forge")
-            await channel.send(embed=embed)
-            return
-
-        elif cmd in ["!upgrades", "!enhance", "!enhancements"]:
-            embed = discord.Embed(
-                title="✨ Weapon & Armor Upgrade Multipliers (+0 to +9)",
-                description="Verified enhancement stats and aura colors at the anvil:",
-                color=0xE74C3C
-            )
-            embed.add_field(
-                name="📈 Anvil Scaling & Aura Colors",
-                value="• `+0` ➔ **1.00x** *(Light Blue)*\n"
-                      "• `+1` ➔ **1.05x** *(Blue)*\n"
-                      "• `+2` ➔ **1.10x** *(Mid Blue)*\n"
-                      "• `+3` ➔ **1.15x** *(Deep Blue)*\n"
-                      "• `+4` ➔ **1.20x** *(Teal)*\n"
-                      "• `+5` ➔ **1.25x** *(Green)*\n"
-                      "• `+6` ➔ **1.30x** *(Pale Gold)*\n"
-                      "• `+7` ➔ **1.35x** *(Gold)*\n"
-                      "• `+8` ➔ **1.40x** *(Orange)*\n"
-                      "• `+9` ➔ **1.50x** *(Max Cap: +50% Power)*",
-                inline=False
-            )
-            embed.set_footer(text="Moon Sanctum Workshop Anvil")
-            await channel.send(embed=embed)
-            return
-
-        elif cmd in ["!list", "!catalog", "!items", "!weapons", "!swords", "!armors", "!armor", "!allpicks"]:
-            sub = cmd_parts[1].lower() if len(cmd_parts) > 1 else ""
-            
-            # 1. Pickaxes Directory
-            if sub in ["pick", "picks", "pickaxe", "pickaxes"] or cmd == "!allpicks":
-                embed = discord.Embed(
-                    title="⛏️ Complete Pickaxe Directory (44 Total)",
-                    description="All craftable, skin, and limited pickaxes from `ReplicatedStorage.Shared.Data.Equipments`:",
-                    color=0xF1C40F
-                )
-                embed.add_field(
-                    name="⚪ Common & Uncommon (5)",
-                    value="Stone Pickaxe, Bronze Pickaxe, Iron Pickaxe, Cobalt Pickaxe, Titanium Pickaxe",
-                    inline=False
-                )
-                embed.add_field(
-                    name="🔵 Rare (7)",
-                    value="Gold Pickaxe, Platinum Pickaxe, Uranium Pickaxe, Mythril Pickaxe, Tungsten Pickaxe, Aqua Pickaxe, Bamboo Pickaxe",
-                    inline=False
-                )
-                embed.add_field(
-                    name="🟣 Epic (8)",
-                    value="Stonewake's Pickaxe, Lightite Pickaxe, Mist Pickaxe, Snow Pickaxe, Frost Pickaxe, Sakura Pickaxe, Wolf Pickaxe, Holy Pickaxe",
-                    inline=False
-                )
-                embed.add_field(
-                    name="🟡 Legendary (9)",
-                    value="Arcane Pickaxe, Magma Pickaxe, Void Pickaxe, Prismatic Pickaxe, Oni Pickaxe, Kitsune Pickaxe, Water Stone Pickaxe, Hexed Harvester, Bluemoon Crescent",
-                    inline=False
-                )
-                embed.add_field(
-                    name="🔴 Mythic (7)",
-                    value="Demonic Pickaxe, Dragon Head Pickaxe, Angelite Pickaxe, Heavenly Pickaxe, Spirit Pickaxe, Yin-Yang Pickaxe, Crimson Count",
-                    inline=False
-                )
-                embed.add_field(
-                    name="🌟 Event, Limited & Admin (8)",
-                    value="Christmas Pickaxe, Candy Cane Pickaxe, Pumpking, Infernal Pickaxe, Seraph Pickaxe, Medal Pickaxe, Dev's Bane Pickaxe, Moderator Pickaxe",
-                    inline=False
-                )
-                embed.set_footer(text="Ask 'tiera stats for <pickaxe>' for full power, luck & rune details!")
-                await channel.send(embed=embed)
-                return
-
-            # 2. Weapons Directory
-            elif sub in ["weapon", "weapons", "sword", "swords", "blade", "blades"] or cmd in ["!weapons", "!swords"]:
-                embed = discord.Embed(
-                    title="⚔️ Complete Weapon Directory (94 Total)",
-                    description="All 94 weapons in *The Forge* cataloged by class:",
-                    color=0xE67E22
-                )
-                embed.add_field(
-                    name="🗡️ Colossal Swords (13)",
-                    value="Devil's Deed, Excalibur, Sharktooth Odachi, Colossal Gemblade, Colossal Terrorblade, Kinmon Kamagatana, Coffin Lid, Otsuchi, etc.",
-                    inline=False
-                )
-                embed.add_field(
-                    name="⚔️ Straight Swords (13)",
-                    value="Hook Blade, Hell Slayer, Thornspine, Dragon Blade, Candy Cane, Crystalized Broadsword, Chaos, Cutlass, Rapier, Gladius, Falchion",
-                    inline=False
-                )
-                embed.add_field(
-                    name="🗡️ Great Swords (7)",
-                    value="Jack's Crest, Anchored Greatsword, The Carver, Zweihander, Dark Knight's Greatsword, Long Sword, Crusader Sword",
-                    inline=False
-                )
-                embed.add_field(
-                    name="🥷 Katanas (6)",
-                    value="Washi-maru, Kurokiba-gatana, Straight Edge Katana, Uchigatana, Juto Katana, Tachi",
-                    inline=False
-                )
-                embed.add_field(
-                    name="🔪 Daggers & Short Blades (11)",
-                    value="Tanto, Curved Dagger, Cultist Dagger, Shark's Fangs, Damascus Dagger, Jitte, Gladius Dagger, Hook, Kunai, Falchion Knife, Dagger",
-                    inline=False
-                )
-                embed.add_field(
-                    name="🔱 Spears & Polearms (11)",
-                    value="Moon Crescent Spear, Angelic Spear, Demonic Spear, Knight Spear, Bo Staff, Sodegarami, Naginata, Compass Spear, Trident, Shakujo, Spear",
-                    inline=False
-                )
-                embed.add_field(
-                    name="🪓 Halberds & Glaives (4)",
-                    value="Royal Guardian's Glaive, Fangtian, Spiked Halberd, Halberd",
-                    inline=False
-                )
-                embed.add_field(
-                    name="🪓 Axes & Great Axes (15)",
-                    value="Sun Great Axe, Wyvern Axe, Executioner's Greataxe, Batwing Reaver, Anchored Straight Blade, Reaper Scythe, Scythe, Double Battle Axe, Duskwing Cleaver, Ornate Short Axe, Spade Armed Axe, Curved Handle Axe, Battleaxe, Axe",
-                    inline=False
-                )
-                embed.add_field(
-                    name="🔨 Maces & Blunt (12)",
-                    value="Grave Maker, Tetsubo, Hammerhead Mace, Winged Mace, Kanabo, Spiked Mace, Mace, Skull Crusher, Dragon Slayer, Great Sword, Hammer, Comically Large Spoon",
-                    inline=False
-                )
-                embed.add_field(
-                    name="🥊 Gauntlets & Shield Weapons (7)",
-                    value="Dark Knight's Gauntlets, Savage Claws, Ironhand, Relevator, Boxing Gloves, Rosethorn, Knight's Bulwark",
-                    inline=False
-                )
-                embed.set_footer(text="Ask 'tiera stats for <weapon>' or 'schnee build for <weapon>' for numbers!")
-                await channel.send(embed=embed)
-                return
-
-            # 3. Armors Directory
-            elif sub in ["armor", "armors", "set", "sets"] or cmd in ["!armors", "!armor"]:
-                embed = discord.Embed(
-                    title="🛡️ Complete Armor Directory (48 Pieces • 17 Sets)",
-                    description="All armor sets and individual equipment pieces in *The Forge*:",
-                    color=0x3498DB
-                )
-                embed.add_field(
-                    name="👑 All 17 Armor Sets",
-                    value="Light, Ninja, Medium, Samurai, Viking, Rootguard, Voidstrider, Gloomwarden, Knight, Dark Knight, Wolf, Raven, Vanguard, Shogun, Juggernaut, Dreadhorn, Goblin's Crown",
-                    inline=False
-                )
-                embed.add_field(
-                    name="🪖 Helmets (16)",
-                    value="Light, Medium, Samurai, Viking, Knight, Dark Knight, Raven's, Wolf, Goblin's Crown, Ninja's Headgear, Rootguard, Vanguard, Shogun's, Voidstrider's, Gloomwarden's, Dreadhorn's",
-                    inline=False
-                )
-                embed.add_field(
-                    name="🥋 Chestplates (16)",
-                    value="Light, Medium, Samurai, Viking, Knight, Dark Knight, Raven's, Wolf, Ninja's Armor, Rootguard, Vanguard, Shogun's, Juggernaut's, Voidstrider's, Gloomwarden's, Dreadhorn's",
-                    inline=False
-                )
-                embed.add_field(
-                    name="👖 Leggings (16)",
-                    value="Light, Medium, Samurai, Viking, Knight, Dark Knight, Raven's, Wolf, Ninja's Leggings, Rootguard, Vanguard, Shogun's, Juggernaut's, Voidstrider's, Gloomwarden's, Dreadhorn's",
-                    inline=False
-                )
-                embed.set_footer(text="Ask 'tiera stats for <armor>' to see HP bonuses & set abilities!")
-                await channel.send(embed=embed)
-                return
-
-            # Default: Directory Hub Menu
-            else:
-                embed = discord.Embed(
-                    title="📚 Moon Sanctum Equipment Directory Hub",
-                    description="Browse the complete catalog archives of *The Forge*:\n\n"
-                                "• **`!list pickaxes`** (or `!picks`) — Catalog of all 44 pickaxes grouped by Rarity\n"
-                                "• **`!list weapons`** (or `!swords`) — Catalog of all 94 weapons grouped by Weapon Class\n"
-                                "• **`!list armors`** (or `!armors`) — Catalog of all 48 armor pieces & 17 Armor Sets\n"
-                                "• **`!top`** / **`!dps`** — Top 5 highest DPS weapons\n"
-                                "• **`!pickaxes`** — Top 5 mining pickaxes by Luck & Power\n"
-                                "• **`!upgrades`** — Anvil upgrade enhancement multipliers (+0 to +9)\n\n"
-                                "💡 *Tip: Mention any item name in chat to get full stats from Tiera or Schnee!*",
-                    color=0x9B59B6
-                )
-                embed.set_footer(text="Moon Sanctum Weapon & Mining Archives")
-                await channel.send(embed=embed)
-                return
-
         elif cmd in ["!settings", "!config"]:
             retention_str = "Permanent (Never deleted)" if BOT_CONFIG["auto_delete_seconds"] == 0 else f"{BOT_CONFIG['auto_delete_seconds']} seconds"
             chatter_str = "🟢 Enabled" if BOT_CONFIG["ambient_chatter_enabled"] else "🔴 Disabled"
@@ -2636,18 +2096,6 @@ async def on_message(message: discord.Message):
             await channel.send(f"🔊 **Channel Unmuted:** Bots are now allowed to chat in {target_ch.mention} again.")
             return
 
-        elif cmd == "!botschannel":
-            if len(cmd_parts) > 1 and cmd_parts[1].lower() in ["off", "disable", "none"]:
-                BOT_CONFIG["bots_channel_id"] = None
-                save_bot_config()
-                await channel.send("🔇 **Bots Channel Disabled:** NPCs will no longer run free-chat in a dedicated bots channel.")
-            else:
-                target_ch = message.channel_mentions[0] if message.channel_mentions else channel
-                BOT_CONFIG["ignored_channels"].discard(target_ch.id)
-                BOT_CONFIG["bots_channel_id"] = target_ch.id
-                save_bot_config()
-                await channel.send(f"🤖 **Bots Channel Set:** NPCs can now freely chat, gossip, and talk about trends anytime in {target_ch.mention} (using both Gemini & Groq)!")
-            return
 
     # If this channel is muted/ignored, bots will not chat, react, or count messages here
     if channel_id in BOT_CONFIG["ignored_channels"]:
