@@ -1269,73 +1269,61 @@ async def tavern_ambient_loop():
             print(f"Tavern ambient loop error: {e}")
             await asyncio.sleep(300)
 
-def generate_ore_tip_embed(category: str = None) -> discord.Embed:
-    """Builds a clean Forge Ore Tip embed dynamically from LIVE_ORES."""
+async def send_ore_tip(channel: discord.TextChannel):
+    """Picks a random ore from LIVE_ORES and sends a natural 'Did you know...' tip as Shin, Tiera, or Schnee."""
     if not LIVE_ORES:
-        return discord.Embed(title="⚒️ Forge Ore Tip", description="Ore database is currently empty.", color=0xE67E22)
+        await channel.send("Ore database is currently empty.")
+        return
 
-    categories = ["multiplier", "rarity", "tanky", "damage", "mobility"]
-    chosen = category if category in categories else random.choice(categories)
+    # Prefer ores that have traits (80% chance) so tips are rich, 20% any ore
+    ores_with_traits = [o for o in LIVE_ORES if o.get("traits")]
+    ore = random.choice(ores_with_traits) if (ores_with_traits and random.random() < 0.8) else random.choice(LIVE_ORES)
 
-    if chosen == "multiplier":
-        top_ores = sorted(LIVE_ORES, key=lambda o: o.get("multiplier", 0), reverse=True)[:5]
-        lines = [f"• **{o['name']}** (`{o['rarity']}`) — **{o['multiplier']}x**" for o in top_ores]
-        embed = discord.Embed(
-            title="⚒️ Forge Tip: Highest Multiplier Ores",
-            description="Stack these for maximum base weapon damage or armor health:\n\n" + "\n".join(lines),
-            color=0xF1C40F
-        )
-    elif chosen == "rarity":
-        divine_ores = [o for o in LIVE_ORES if o.get("rarity") in ("Divine", "Exotic")]
-        sample = sorted(divine_ores, key=lambda o: o.get("multiplier", 0), reverse=True)[:6]
-        lines = [f"• **{o['name']}** (`{o['rarity']}`, {o.get('multiplier', 0)}x)" for o in sample]
-        embed = discord.Embed(
-            title="✨ Forge Tip: Highest Rarity Ores (Divine & Exotic)",
-            description="The rarest ores in the database:\n\n" + "\n".join(lines),
-            color=0x9B59B6
-        )
-    elif chosen == "tanky":
-        tank_ids = {"HealthBoost", "Shield", "FlatHealthRegen", "Thorn", "Unshaken", "SecondWind", "EndlessHoarfrost", "ArmorOfFortitude", "HarmonicRestoration"}
-        matches = [o for o in LIVE_ORES if any(t.get("id") in tank_ids for t in o.get("traits", []))]
-        top_tank = sorted(matches, key=lambda o: o.get("multiplier", 0), reverse=True)[:5]
-        lines = []
-        for o in top_tank:
-            t_names = [t["id"] for t in o.get("traits", []) if t.get("id") in tank_ids][:3]
-            lines.append(f"• **{o['name']}** (`{o['rarity']}`, {o['multiplier']}x) — {', '.join(t_names)}")
-        embed = discord.Embed(
-            title="🛡️ Forge Tip: Best Tanky / Survivability Ores",
-            description="Top ores for HP, Shields, Regen, and Stun Resistance:\n\n" + "\n".join(lines),
-            color=0x2ECC71
-        )
-    elif chosen == "damage":
-        dmg_ids = {"DamageBoost", "CriticalChance", "CriticalDamage", "Berserker", "Explosion", "Lightning", "Blackhole", "MeteorShower", "Fire", "AngelSmite", "Supernova", "LifeSteal"}
-        matches = [o for o in LIVE_ORES if any(t.get("id") in dmg_ids for t in o.get("traits", []))]
-        top_dmg = sorted(matches, key=lambda o: o.get("multiplier", 0), reverse=True)[:5]
-        lines = []
-        for o in top_dmg:
-            t_names = [t["id"] for t in o.get("traits", []) if t.get("id") in dmg_ids][:3]
-            lines.append(f"• **{o['name']}** (`{o['rarity']}`, {o['multiplier']}x) — {', '.join(t_names)}")
-        embed = discord.Embed(
-            title="⚔️ Forge Tip: Best Damage & Crit Build Ores",
-            description="Top ores for raw DPS, Crit, and elemental procs:\n\n" + "\n".join(lines),
-            color=0xE74C3C
-        )
-    else:  # mobility
-        mob_ids = {"MoveSpeed", "JumpBoost", "DashDistance", "DashIFrame", "DashCooldown", "ShadowPhantomStep"}
-        matches = [o for o in LIVE_ORES if any(t.get("id") in mob_ids for t in o.get("traits", []))]
-        top_mob = sorted(matches, key=lambda o: o.get("multiplier", 0), reverse=True)[:5]
-        lines = []
-        for o in top_mob:
-            t_names = [t["id"] for t in o.get("traits", []) if t.get("id") in mob_ids][:3]
-            lines.append(f"• **{o['name']}** (`{o['rarity']}`, {o['multiplier']}x) — {', '.join(t_names)}")
-        embed = discord.Embed(
-            title="💨 Forge Tip: Best Mobility & Speed Build Ores",
-            description="Top ores for Move Speed, Jump Boost, and Dash I-Frames:\n\n" + "\n".join(lines),
-            color=0x3498DB
-        )
+    name = ore.get("name", "Unknown")
+    rarity = ore.get("rarity", "Unknown")
+    mult = ore.get("multiplier", 0)
+    desc = ore.get("description", "")
+    traits = ore.get("traits", [])
 
-    embed.set_footer(text="Use !tip <minutes> to set auto-tips, or !tip off to stop.")
-    return embed
+    # Determine what it's best for based on its traits
+    tank_ids = {"HealthBoost", "Shield", "FlatHealthRegen", "Thorn", "Unshaken", "SecondWind", "EndlessHoarfrost", "ArmorOfFortitude", "HarmonicRestoration"}
+    dmg_ids = {"DamageBoost", "CriticalChance", "CriticalDamage", "Berserker", "Explosion", "Lightning", "Blackhole", "MeteorShower", "Fire", "AngelSmite", "Supernova", "LifeSteal", "Poison", "Snow", "Ice", "FrostSlash"}
+    mob_ids = {"MoveSpeed", "JumpBoost", "DashDistance", "DashIFrame", "DashCooldown", "ShadowPhantomStep"}
+
+    t_ids = {t.get("id") for t in traits}
+    roles = []
+    if t_ids & tank_ids:
+        roles.append("a **tanky/survivability** build")
+    if t_ids & dmg_ids:
+        roles.append("a **damage/DPS** build")
+    if t_ids & mob_ids:
+        roles.append("a **mobility/speed** build")
+
+    if roles:
+        best_for = " and ".join(roles)
+    elif mult >= 15:
+        best_for = "a **pure high-multiplier** stat stick"
+    else:
+        best_for = "early/mid-game **forging**"
+
+    # Format traits cleanly
+    trait_parts = []
+    for t in traits[:4]:
+        tid = t.get("id", "")
+        wl = "/".join(t.get("whitelist", []))
+        stats = [f"{k}: {v}" for k, v in t.items() if k not in ("id", "whitelist")]
+        stat_str = f" ({', '.join(stats)})" if stats else ""
+        wl_str = f" [{wl}]" if wl else ""
+        trait_parts.append(f"`{tid}`{stat_str}{wl_str}")
+
+    if trait_parts:
+        traits_line = f"Its traits include {', '.join(trait_parts)}, making it best for {best_for}."
+    else:
+        traits_line = f"It has no special traits, but its **{mult}x** multiplier makes it best for {best_for}."
+
+    tip_msg = f"💡 Did you know that **{name}** (`{rarity}`, **{mult}x** multiplier) — *{desc}* {traits_line}"
+    speaker = random.choice(["shin", "tiera", "schnee"])
+    await send_single_npc(channel, speaker, tip_msg)
 
 
 async def ore_tip_loop():
@@ -1356,7 +1344,7 @@ async def ore_tip_loop():
 
             target_ch = client.get_channel(BOT_CONFIG["tip_channel_id"])
             if target_ch:
-                await target_ch.send(embed=generate_ore_tip_embed())
+                await send_ore_tip(target_ch)
         except Exception as e:
             print(f"Ore tip loop error: {e}")
             await asyncio.sleep(60)
@@ -2211,9 +2199,9 @@ async def on_message(message: discord.Message):
                 BOT_CONFIG["tip_channel_id"] = channel.id
                 save_bot_config()
                 await channel.send(f"⏰ **Auto Ore Tips Enabled:** Posting a Forge ore tip in {channel.mention} every **{mins} minute(s)**!")
-                await channel.send(embed=generate_ore_tip_embed())
+                await send_ore_tip(channel)
             else:
-                await channel.send(embed=generate_ore_tip_embed())
+                await send_ore_tip(channel)
             return
 
 
