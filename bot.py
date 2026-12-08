@@ -494,8 +494,21 @@ def find_relevant_data(user_text):
             price = ore.get("sellPrice") or ore.get("price") or "Unknown"
             drop = ore.get("dropChance") or "Unknown"
             effects = ore.get("traitDetails", {}).get("effects", [])
-            eff_str = "; ".join(f"{e['name']}: {e['description']}" for e in effects[:4]) if effects else "None"
-            matches.append(f"- {ore['name']} ({ore.get('rarity', 'Unknown')}, {ore.get('multiplier', 0)}x): Where: {loc} | Sell: {price} | Drop: {drop} | Traits: {eff_str}")
+            if effects:
+                eff_str = "; ".join(f"{e['name']}: {e['description']}" for e in effects[:4])
+            elif ore.get("traits"):
+                t_parts = []
+                for t in ore["traits"][:4]:
+                    tid = t.get("id", "")
+                    wl = "/".join(t.get("whitelist", []))
+                    stats = ", ".join(f"{k}={v}" for k, v in t.items() if k not in ("id", "whitelist"))
+                    t_parts.append(f"{tid} ({stats}) [{wl}]" if stats else f"{tid} [{wl}]")
+                eff_str = "; ".join(t_parts)
+            else:
+                eff_str = "None"
+            desc = ore.get("description") or ore.get("quote") or ""
+            desc_str = f" | Desc: {desc}" if desc else ""
+            matches.append(f"- {ore['name']} ({ore.get('rarity', 'Unknown')}, {ore.get('multiplier', 0)}x): Where: {loc} | Sell: {price} | Drop: {drop} | Traits: {eff_str}{desc_str}")
 
     return "\n".join(matches[:7]) if matches else ""
 
