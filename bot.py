@@ -1306,20 +1306,33 @@ async def send_ore_tip(channel: discord.TextChannel):
     else:
         best_for = "early/mid-game **forging**"
 
-    # Format traits cleanly
+    # Format traits cleanly using rich traitDetails.effects if available
+    effects = ore.get("traitDetails", {}).get("effects", [])
     trait_parts = []
-    for t in traits[:4]:
-        tid = t.get("id", "")
-        wl = "/".join(t.get("whitelist", []))
-        stats = [f"{k}: {v}" for k, v in t.items() if k not in ("id", "whitelist")]
-        stat_str = f" ({', '.join(stats)})" if stats else ""
-        wl_str = f" [{wl}]" if wl else ""
-        trait_parts.append(f"`{tid}`{stat_str}{wl_str}")
+    if effects:
+        for eff in effects[:3]:
+            ename = eff.get("name", "")
+            edesc = eff.get("description", "")
+            if ename and edesc:
+                trait_parts.append(f"**{ename}** ({edesc})")
+            elif ename:
+                trait_parts.append(f"**{ename}**")
+    else:
+        for t in traits[:4]:
+            tid = t.get("id", "")
+            wl = "/".join(t.get("whitelist", []))
+            stats = [f"{k}: {v}" for k, v in t.items() if k not in ("id", "whitelist")]
+            stat_str = f" ({', '.join(stats)})" if stats else ""
+            wl_str = f" [{wl}]" if wl else ""
+            trait_parts.append(f"`{tid}`{stat_str}{wl_str}")
+
+    where = ore.get("whereToMine", [])
+    loc_str = f" Found in **{where[0]}**." if where else ""
 
     if trait_parts:
-        traits_line = f"Its traits include {', '.join(trait_parts)}, making it best for {best_for}."
+        traits_line = f"Its traits include {', '.join(trait_parts)}, making it best for {best_for}.{loc_str}"
     else:
-        traits_line = f"It has no special traits, but its **{mult}x** multiplier makes it best for {best_for}."
+        traits_line = f"It has no special traits, but its **{mult}x** multiplier makes it best for {best_for}.{loc_str}"
 
     tip_msg = f"💡 Did you know that **{name}** (`{rarity}`, **{mult}x** multiplier) — *{desc}* {traits_line}"
     speaker = random.choice(["shin", "tiera", "schnee"])
