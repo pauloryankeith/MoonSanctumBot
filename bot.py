@@ -486,11 +486,16 @@ def find_relevant_data(user_text):
             a_str = ", ".join(item.get("armor_traits", [])) if item.get("armor_traits") else "None"
             matches.append(f"- Ore: {item['name']} ({item['rarity']} {item['multiplier']}x): Weapons: [{w_str}] | Armor: [{a_str}]")
 
-    # 7. Check live ore locations
+    # 7. Check live ore locations & rich trait details
     for ore in LIVE_ORES:
         pattern = r"\b" + re.escape(ore["name"].lower()) + r"\b"
         if re.search(pattern, text_lower) and not any(ore["name"] in m for m in matches):
-            matches.append(f"- {ore['name']} ({ore['rarity']}): Location '{ore['location']}', Mult: {ore['multiplier']}, Price: {ore['price']}")
+            loc = ", ".join(ore.get("whereToMine", [])[:2]) or ore.get("area") or ore.get("island") or ore.get("location") or "Unknown"
+            price = ore.get("sellPrice") or ore.get("price") or "Unknown"
+            drop = ore.get("dropChance") or "Unknown"
+            effects = ore.get("traitDetails", {}).get("effects", [])
+            eff_str = "; ".join(f"{e['name']}: {e['description']}" for e in effects[:4]) if effects else "None"
+            matches.append(f"- {ore['name']} ({ore.get('rarity', 'Unknown')}, {ore.get('multiplier', 0)}x): Where: {loc} | Sell: {price} | Drop: {drop} | Traits: {eff_str}")
 
     return "\n".join(matches[:7]) if matches else ""
 
